@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 from pathlib import Path
 
-from bs4 import BeautifulSoup
 from sphinx.application import Sphinx
 
 from doxtr_html_layout_core import get_html_theme_author_guidance
@@ -68,23 +68,17 @@ def test_header_renders_social_dropdown_and_theme_shortcut(tmp_path: Path) -> No
 
     Sphinx(str(src), str(src), str(out), str(dt), buildername="html").build()
     html = (out / "index.html").read_text(encoding="utf-8")
-    soup = BeautifulSoup(html, "html.parser")
 
-    menu = soup.select_one("[data-doxtr-social-menu]")
-    assert menu is not None
+    assert "data-doxtr-social-menu" in html
     # Old wide 'Repository' text link is replaced by compact icon dropdown
-    assert soup.select_one("a.doxtr-header-link") is None
-    items = menu.select(".doxtr-social-item")
-    assert [el.select_one(".doxtr-social-item-label").get_text(strip=True) for el in items] == [
-        "GitHub",
-        "Website",
-    ]
-    assert all(el.select_one(".doxtr-social-item-icon svg") is not None for el in items)
+    assert 'class="doxtr-header-link"' not in html
+    labels = re.findall(r'<span class="doxtr-social-item-label">([^<]+)</span>', html)
+    assert labels == ["GitHub", "Website"]
+    assert len(re.findall(r'<span class="doxtr-social-item-icon"[^>]*>\s*<svg', html)) == 2
 
-    toggle = soup.select_one("[data-doxtr-theme-toggle]")
-    assert toggle is not None
-    assert toggle["data-doxtr-theme-shortcut"] == "d"
-    assert toggle["aria-keyshortcuts"] == "d"
+    assert "data-doxtr-theme-toggle" in html
+    assert 'data-doxtr-theme-shortcut="d"' in html
+    assert 'aria-keyshortcuts="d"' in html
 
 
 def test_theme_author_guidance_covers_xlink_social_and_shortcut() -> None:
