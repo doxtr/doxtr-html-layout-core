@@ -33,8 +33,13 @@ from .images import (
     ensure_brand_logo_variants,
     process_html_theme_images,
 )
+from .social import (
+    get_social_icon_svg,
+    infer_social_icon_and_label,
+    resolve_social_links,
+)
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +62,9 @@ HTML_THEME_AUTHOR_GUIDANCE = """# Doxtr HTML Theme Core — Theme Authoring Guid
 - **Header Brand Title (`html_title` / `project`)**: The top-left header link and mobile drawer title must display the documentation project's title from `conf.py` (`html_title`, falling back to `project` or the root document heading, or user-configured `html_short_title` / `html_theme_options["short_name"]`). Never set `short_name` or `brand_name` in `ThemeSpec.html_options` or `theme.conf`, and never hardcode the theme's own name in `header.html` or `drawer.html` — always render `{{ (doxtr_header_title or theme_brand_name or shorttitle)|e }}`. Put default brand logos (`logo_light`, `logo_dark`, `favicon`) on `BrandConfig` rather than `ThemeSpec.html_options` so `conf.py`'s `html_logo` continues to win.
 - **Announcement Banner (`announcement_banner`)**: Every Doxtr HTML theme must support the `announcement_banner` theme option and leave it empty (`""`) by default (for end-user `conf.py` notices or staging/review tooling such as `doxtr test`). Inherit `doxtr_core` (which declares `announcement_banner =`, renders `{% block announcement %}` with `<div class="doxtr-announcement" role="region" aria-label="Announcement"><div class="doxtr-announcement-inner">{{ theme_announcement_banner }}</div></div>`, and provides base `@layer theme` styling). Child themes overriding `{% block header %}` must call `{{ self.announcement() }}` (or render the same `.doxtr-announcement` markup) above the skip link, customize `.doxtr-announcement` in `@layer theme` using semantic WCAG-checked `--dd-*` tokens (`var(--dd-primary)` and `var(--dd-on-primary, var(--dd-bg))`), and verify both default empty rendering and explicit `-D html_theme_options.announcement_banner=...` overrides. Never pre-fill `announcement_banner` in `ThemeSpec.html_options` or `theme.conf` with a theme/layout self-description bar — users can already derive that by looking at the rendered page.
 - **Bundled Web Fonts**: Never assume browsers have `doxtr/reactor` container fonts installed locally. Any theme defining custom (non-system) font families in `FontSpec.css_body_stack`, `css_heading_stack`, `css_mono_stack`, or `heading_fonts` MUST bundle `.ttf`/`.otf`/`.woff`/`.woff2` files in package data and declare them in `FontSpec.registered_families` / `fonts_dirs` so `doxtr_html_layout_core` copies them into `_static/fonts/` and emits `@font-face` rules inside `_static/doxtr-tokens.css`.
+- **Always-Reachable XLink Search (`Cmd+/` / `Ctrl+/`)**: When `doxtr-xlink` is installed with `xlink_global_search = True`, users can press `Cmd+/` (macOS) or `Ctrl+/` (Windows/Linux) from *any* page on the site to open XLink bookmark search. Custom HTML themes MUST: (1) preserve `data-content_root` on `<html>` (inherited automatically from Sphinx `basic/layout.html` or `doxtr_core/layout.html`), (2) never hijack or `preventDefault()` unmodified/modified `Cmd+/` or `Ctrl+/` keydown events in theme scripts (note: plain `/` is reserved for primary docs search), (3) emit `doxtr:themechange` and expose `--dd-*` tokens so `xlink.css` inherits the active light/dark palette automatically, and (4) keep header/dropdown `z-index < 1000` so `.xlink-is-overlay` (`z-index: 9999`) renders cleanly above chrome. Themes may also inspect `doxtr_xlink_global_search` in templates and place `[data-doxtr-open-xlink-search]` on any optional trigger button (`xlink-search.js` handles clicks automatically).
+- **Social / Project Links Dropdown (`social_links` & `repo_url`)**: Replace standalone text repository links in `header.html` with the compact `.doxtr-social-menu` dropdown using `doxtr_social_links` (resolved automatically from `html_theme_options["social_links"]` with seamless fallback from `repo_url` / `BrandConfig.repository_url`). Keep `data-doxtr-social-menu`, `data-doxtr-social-btn`, and `data-doxtr-social-dropdown` intact so `doxtr-core.js` handles keyboard navigation and dismissal.
+- **Keyboard Light/Dark Theme Toggle (`color_scheme_shortcut`)**: Attach `data-doxtr-theme-shortcut` and `aria-keyshortcuts` to `[data-doxtr-theme-toggle]` (default `"t"`, configurable via `html_theme_options["color_scheme_shortcut"]`).
 """
 
 
@@ -650,6 +658,11 @@ def _inject_page_context(
         context["theme_tagline"] = spec.branding.tagline
     if not context.get("theme_repo_url") and spec.branding.repository_url:
         context["theme_repo_url"] = spec.branding.repository_url
+
+    context["doxtr_social_links"] = resolve_social_links(
+        context.get("theme_social_links"),
+        repo_url=context.get("theme_repo_url") or spec.branding.repository_url,
+    )
 
 
 def setup(app: Any) -> dict[str, Any]:

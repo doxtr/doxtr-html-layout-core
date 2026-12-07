@@ -119,9 +119,12 @@
       mode === "dark" || (mode !== "light" && getOsPrefersDark());
     const toggle = document.querySelector("[data-doxtr-theme-toggle]");
     if (toggle) {
+      const actionLabel = effectiveDark ? "Switch to light theme" : "Switch to dark theme";
+      const shortcut = toggle.getAttribute("data-doxtr-theme-shortcut");
+      toggle.setAttribute("aria-label", actionLabel);
       toggle.setAttribute(
-        "aria-label",
-        effectiveDark ? "Switch to light theme" : "Switch to dark theme"
+        "title",
+        shortcut ? `${actionLabel} (${shortcut})` : actionLabel
       );
       toggle.setAttribute("aria-pressed", String(effectiveDark));
     }
@@ -204,15 +207,167 @@
     }
   }
 
+  function toggleColorScheme() {
+    const active = resolveColorScheme();
+    const effectiveDark =
+      active === "dark" || (active !== "light" && getOsPrefersDark());
+    applyColorScheme(effectiveDark ? "light" : "dark", true);
+    return effectiveDark ? "light" : "dark";
+  }
+
+  function isEditableTarget(target) {
+    if (!target) return false;
+    const tag = typeof target.tagName === "string" ? target.tagName.toUpperCase() : "";
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") {
+      return true;
+    }
+    if (target.isContentEditable) return true;
+    if (typeof target.closest === "function" && target.closest('[contenteditable="true"], [contenteditable=""]')) {
+      return true;
+    }
+    return false;
+  }
+
+  function hasActiveModalOverlay(doc) {
+    if (!doc || typeof doc.querySelector !== "function") return false;
+    if (doc.querySelector("dialog[open]")) return true;
+    if (doc.querySelector(".xlink-is-overlay.show")) return true;
+    return false;
+  }
+
+  function isThemeToggleShortcut(event, shortcut, doc) {
+    if (!event || event.defaultPrevented || event.isComposing || event.keyCode === 229) {
+      return false;
+    }
+    if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) {
+      return false;
+    }
+    const configured = typeof shortcut === "string" ? shortcut.trim().toLowerCase() : "t";
+    if (!configured) return false;
+    const key = typeof event.key === "string" ? event.key.toLowerCase() : "";
+    if (key !== configured) return false;
+    if (isEditableTarget(event.target)) return false;
+    if (hasActiveModalOverlay(doc || (typeof document !== "undefined" ? document : null))) {
+      return false;
+    }
+    return true;
+  }
+
   function initThemeToggle() {
     const btn = document.querySelector("[data-doxtr-theme-toggle]");
     if (!btn) return;
     applyColorScheme(resolveColorScheme(), false);
     btn.addEventListener("click", () => {
-      const active = resolveColorScheme();
-      const effectiveDark =
-        active === "dark" || (active !== "light" && getOsPrefersDark());
-      applyColorScheme(effectiveDark ? "light" : "dark", true);
+      toggleColorScheme();
+    });
+    const shortcut = btn.getAttribute("data-doxtr-theme-shortcut");
+    if (shortcut && shortcut.trim() && document.documentElement.getAttribute("data-doxtr-theme-key-bound") !== "true") {
+      document.documentElement.setAttribute("data-doxtr-theme-key-bound", "true");
+      document.addEventListener("keydown", (event) => {
+        const currentBtn = document.querySelector("[data-doxtr-theme-toggle]");
+        const activeShortcut = currentBtn ? currentBtn.getAttribute("data-doxtr-theme-shortcut") : shortcut;
+        if (isThemeToggleShortcut(event, activeShortcut, document)) {
+          event.preventDefault();
+          toggleColorScheme();
+        }
+      });
+    }
+  }
+
+  function initSocialMenu() {
+    document.querySelectorAll("[data-doxtr-social-menu]").forEach((wrap) => {
+      const btn = wrap.querySelector("[data-doxtr-social-btn]");
+      const dropdown = wrap.querySelector("[data-doxtr-social-dropdown]");
+      if (!btn || !dropdown || wrap.getAttribute("data-doxtr-social-bound") === "true") {
+        return;
+      }
+      wrap.setAttribute("data-doxtr-social-bound", "true");
+
+      function getItems() {
+        return Array.from(dropdown.querySelectorAll('[role="menuitem"], a'));
+      }
+
+      function openMenu(focusFirst) {
+        dropdown.hidden = false;
+        btn.setAttribute("aria-expanded", "true");
+        if (focusFirst) {
+          const items = getItems();
+          if (items.length && typeof items[0].focus === "function") {
+            items[0].focus();
+          }
+        }
+      }
+
+      function closeMenu(returnFocus) {
+        if (dropdown.hidden) return;
+        dropdown.hidden = true;
+        btn.setAttribute("aria-expanded", "false");
+        if (returnFocus && typeof btn.focus === "function") {
+          btn.focus();
+        }
+      }
+
+      btn.addEventListener("click", (event) => {
+        event.stopPropagation();
+        if (dropdown.hidden) {
+          openMenu(false);
+        } else {
+          closeMenu(false);
+        }
+      });
+
+      btn.addEventListener("keydown", (event) => {
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+          event.preventDefault();
+          openMenu(true);
+        } else if (event.key === "Escape") {
+          closeMenu(true);
+        }
+      });
+
+      dropdown.addEventListener("keydown", (event) => {
+        const items = getItems();
+        if (event.key === "Escape") {
+          event.preventDefault();
+          closeMenu(true);
+          return;
+        }
+        if (!items.length) return;
+        const idx = items.indexOf(document.activeElement);
+        if (event.key === "ArrowDown") {
+          event.preventDefault();
+          const next = idx >= 0 ? (idx + 1) % items.length : 0;
+          items[next].focus();
+        } else if (event.key === "ArrowUp") {
+          event.preventDefault();
+          const prev = idx > 0 ? idx - 1 : items.length - 1;
+          items[prev].focus();
+        } else if (event.key === "Home") {
+          event.preventDefault();
+          items[0].focus();
+        } else if (event.key === "End") {
+          event.preventDefault();
+          items[items.length - 1].focus();
+        }
+      });
+
+      dropdown.addEventListener("click", (event) => {
+        if (event.target && typeof event.target.closest === "function" && event.target.closest("a")) {
+          closeMenu(false);
+        }
+      });
+
+      document.addEventListener("click", (event) => {
+        if (!dropdown.hidden && !wrap.contains(event.target)) {
+          closeMenu(false);
+        }
+      });
+
+      document.addEventListener("focusin", (event) => {
+        if (!dropdown.hidden && !wrap.contains(event.target)) {
+          closeMenu(false);
+        }
+      });
     });
   }
 
@@ -552,17 +707,24 @@
     }
   }
 
-  window.DoxtrCore = {
+  const coreApi = {
     applyColorScheme,
+    toggleColorScheme,
+    isThemeToggleShortcut,
     syncThemeImages,
     applyFullWidth,
     applySidebarCollapsed,
     isComposingEnter,
   };
 
+  if (typeof window !== "undefined") {
+    window.DoxtrCore = coreApi;
+  }
+
   function boot() {
     initThemeImages();
     initThemeToggle();
+    initSocialMenu();
     initLayoutControls();
     initDrawer();
     initCopyButtons();
@@ -570,9 +732,15 @@
     initScrollspy();
   }
 
-  if (document.readyState === "interactive" || document.readyState === "complete") {
-    boot();
-  } else {
-    document.addEventListener("DOMContentLoaded", boot);
+  if (typeof document !== "undefined") {
+    if (document.readyState === "interactive" || document.readyState === "complete") {
+      boot();
+    } else {
+      document.addEventListener("DOMContentLoaded", boot);
+    }
+  }
+
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = coreApi;
   }
 })();
