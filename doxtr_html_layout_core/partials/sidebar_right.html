@@ -1,7 +1,18 @@
-<aside id="doxtr-sidebar-right" class="doxtr-sidebar doxtr-sidebar-right" aria-label="On this page">
+{%- set _is_split_toc = (doxtr_navigation_layout|default('tree') == 'split') and (doxtr_split_toc_html|default('')|length > 0) -%}
+<aside id="doxtr-sidebar-right" class="doxtr-sidebar doxtr-sidebar-right" aria-label="{{ (doxtr_split_toc_title or 'On this page')|e }}">
   <div class="doxtr-sidebar-inner">
     <div class="doxtr-sidebar-head">
+      {%- if _is_split_toc and doxtr_split_toc_title %}
+      <h2 class="doxtr-toc-heading doxtr-split-toc-heading">
+        {%- if doxtr_split_toc_href %}
+        <a class="doxtr-split-toc-title-link" href="{{ doxtr_split_toc_href|e }}">{{ doxtr_split_toc_title|e }}</a>
+        {%- else %}
+        {{ doxtr_split_toc_title|e }}
+        {%- endif %}
+      </h2>
+      {%- else %}
       <h2 class="doxtr-toc-heading">On this page</h2>
+      {%- endif %}
       {%- if theme_show_sidebar_toggles|default(true)|tobool %}
       <button
         type="button"
@@ -10,8 +21,8 @@
         data-doxtr-sidebar-inner-fold
         aria-controls="doxtr-sidebar-right"
         aria-expanded="true"
-        aria-label="Hide on-this-page sidebar"
-        title="Fold on-this-page sidebar"
+        aria-label="{{ 'Hide chapter sections sidebar' if _is_split_toc else 'Hide on-this-page sidebar' }}"
+        title="{{ 'Fold chapter sections sidebar' if _is_split_toc else 'Fold on-this-page sidebar' }}"
       >
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M6 3.5 10.5 8 6 12.5"/>
@@ -19,8 +30,21 @@
       </button>
       {%- endif %}
     </div>
+    {%- if _is_split_toc %}
+    <nav
+      class="doxtr-nav doxtr-split-nav"
+      data-doxtr-sidebar-nav
+      data-nav-expand="{{ doxtr_navigation_expand|default('current')|e }}"
+      data-nav-layout="split-right"
+      {%- if doxtr_split_toc_is_root_current %} data-nav-root-current="true"{% endif %}
+      aria-label="Section navigation"
+    >
+      {{ doxtr_split_toc_html|safe }}
+    </nav>
+    {%- else %}
     <nav class="doxtr-toc" data-doxtr-toc aria-label="Table of contents">
       {{ toc }}
     </nav>
+    {%- endif %}
   </div>
 </aside>

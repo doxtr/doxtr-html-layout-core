@@ -91,6 +91,18 @@ Every Doxtr HTML theme must expose `announcement_banner` and leave it **empty (`
 
 `doxtr-html-layout-core` also enforces these rules programmatically at build time via `THEME_SPEC_FORBIDDEN_HTML_OPTIONS` and exposes the guidance string via `HTML_THEME_AUTHOR_GUIDANCE` / `get_html_theme_author_guidance()`.
 
+## Navigation Options (`navigation_expand` & `navigation_layout`)
+
+All Doxtr HTML layouts inherit two navigation controls from `doxtr-html-layout-core`:
+
+- **`navigation_expand`** (`doxtr_navigation_expand` in `conf.py`):
+  - `"current"` *(default)*: Progressive disclosure showing the active ancestor path and **one level below** the current page or scrolled section, while collapsing sibling chapters and deeper subsections.
+  - `"current_subtree"`: Keeps all descendants under the active chapter expanded while collapsing sibling chapters.
+  - `"all"`: Expands every branch up to `navigation_depth`.
+- **`navigation_layout`** (`doxtr_navigation_layout` in `conf.py`):
+  - `"tree"` *(default in `doxtr_core`, `doxtr_atlas`, `doxtr_grid`)*: Full collapsible navigation tree in the left sidebar and an "On this page" outline in the right sidebar.
+  - `"split"` *(default in `doxtr_lcars`)*: Shows only the top-most chapters/parts in the left sidebar and groups the active chapter's nested pages and sections in the right sidebar.
+
 ## Preview
 
 Rendered from [doxamples](https://github.com/doxtr/doxamples).

@@ -33,5 +33,7 @@ jobs:
         run: python -m build
       - name: Install dependencies and package
         run: pip install dist/*.whl
+      - name: Run JS unit tests
+        run: node --test tests/*.mjs
       - name: Run tests
         run: python -m pytest tests/ -v --tb=short

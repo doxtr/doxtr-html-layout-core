@@ -1708,3 +1708,200 @@ register_brand_theme(
     warn3 = StringIO()
     Sphinx(str(src3), str(src3), str(out3), str(tmp_path / "sys_dt"), buildername="html", warning=warn3).build()
     assert "without bundled font files" not in warn3.getvalue()
+
+
+def test_html_theme_core_nav_expand_modes_and_split_layout(tmp_path: Path) -> None:
+    from io import StringIO
+    from sphinx.application import Sphinx
+
+    def _create_tree_src(name: str, conf_extra: str) -> tuple[Path, Path, StringIO]:
+        src = tmp_path / f"{name}_src"
+        out = tmp_path / f"{name}_out"
+        (src / "core_part").mkdir(parents=True)
+        (src / "eco_part").mkdir(parents=True)
+        (src / "conf.py").write_text(
+            f"""
+extensions = ["doxtr_html_layout_core"]
+html_theme = "doxtr_core"
+project = "Nav Demo"
+{conf_extra}
+""",
+            encoding="utf-8",
+        )
+        (src / "index.rst").write_text(
+            """
+Home
+====
+
+.. toctree::
+   :maxdepth: 2
+
+   core_part/index
+   eco_part/index
+""",
+            encoding="utf-8",
+        )
+        (src / "core_part" / "index.rst").write_text(
+            """
+Core Elements
+=============
+
+.. toctree::
+   :maxdepth: 2
+
+   typography
+""",
+            encoding="utf-8",
+        )
+        (src / "core_part" / "typography.rst").write_text(
+            """
+Typography & Sectioning
+=======================
+
+Heading Details
+---------------
+
+Text.
+""",
+            encoding="utf-8",
+        )
+        (src / "eco_part" / "index.rst").write_text(
+            """
+Bundled Ecosystem
+=================
+
+.. toctree::
+   :maxdepth: 2
+
+   needs
+   diagrams
+""",
+            encoding="utf-8",
+        )
+        (src / "eco_part" / "needs.rst").write_text(
+            """
+sphinx-needs
+============
+
+Requirements Section
+--------------------
+
+Needs text.
+""",
+            encoding="utf-8",
+        )
+        (src / "eco_part" / "diagrams.rst").write_text(
+            """
+PlantUML, Diagrams, OpenAPI & Todo
+==================================
+
+PlantUML Sequence Diagrams
+--------------------------
+
+Compact Inline Sequence
+^^^^^^^^^^^^^^^^^^^^^^^
+
+Diagram body.
+
+Cluster Architecture
+--------------------
+
+Cluster body.
+""",
+            encoding="utf-8",
+        )
+        warn_buf = StringIO()
+        Sphinx(
+            str(src),
+            str(src),
+            str(out),
+            str(tmp_path / f"{name}_dt"),
+            buildername="html",
+            freshenv=True,
+            warning=warn_buf,
+        ).build()
+        return src, out, warn_buf
+
+    # 1. Default Core build: tree layout + current expansion (1 level below), includes doxtr-nav.js
+    _, default_out, default_warn = _create_tree_src("default", "")
+    assert "Unknown navigation_" not in default_warn.getvalue()
+    eco_idx_html = (default_out / "eco_part" / "index.html").read_text(encoding="utf-8")
+    diag_html = (default_out / "eco_part" / "diagrams.html").read_text(encoding="utf-8")
+    assert "doxtr-nav.js" in eco_idx_html
+    assert eco_idx_html.count("doxtr-nav.js") == 1
+    assert 'data-nav-expand="current"' in eco_idx_html
+    assert 'data-nav-layout="tree"' in eco_idx_html
+    assert "doxtr-split-nav" not in diag_html
+
+    # 2. Split navigation_layout via html_theme_options (also verifies right sidebar on chapter index)
+    _, split_out, split_warn = _create_tree_src(
+        "split",
+        'html_theme_options = {"navigation_layout": "split"}',
+    )
+    assert "Unknown navigation_" not in split_warn.getvalue()
+    split_eco_idx = (split_out / "eco_part" / "index.html").read_text(encoding="utf-8")
+    split_diag = (split_out / "eco_part" / "diagrams.html").read_text(encoding="utf-8")
+    split_root = (split_out / "index.html").read_text(encoding="utf-8")
+    split_search = (split_out / "search.html").read_text(encoding="utf-8")
+
+    # Left sidebar in split mode contains ONLY top-level chapters (no child pages)
+    left_match = re.search(r'<aside id="doxtr-sidebar-left"[^>]*>.*?</aside>', split_diag, re.S)
+    assert left_match is not None
+    left_html = left_match.group(0)
+    assert 'data-nav-layout="split"' in left_html
+    assert "Bundled Ecosystem" in left_html
+    assert "Core Elements" in left_html
+    assert "sphinx-needs" not in left_html
+    assert "PlantUML Sequence Diagrams" not in left_html
+
+    # Right sidebar on eco_part/index.html IS rendered (despite Sphinx display_toc=False)
+    assert 'data-has-right="true"' in split_eco_idx
+    assert "data-doxtr-toggle-right-sidebar" in split_eco_idx
+    right_eco_match = re.search(r'<aside id="doxtr-sidebar-right"[^>]*>.*?</aside>', split_eco_idx, re.S)
+    assert right_eco_match is not None
+    right_eco = right_eco_match.group(0)
+    assert "doxtr-split-nav" in right_eco
+    assert 'data-nav-root-current="true"' in right_eco
+    assert "data-doxtr-toc" not in right_eco
+    assert "Bundled Ecosystem" in right_eco
+    assert "sphinx-needs" in right_eco
+    assert "PlantUML, Diagrams, OpenAPI &amp; Todo" in right_eco
+
+    # Right sidebar on diagrams.html links heading back to index.html and shows grouped section tree
+    right_diag_match = re.search(r'<aside id="doxtr-sidebar-right"[^>]*>.*?</aside>', split_diag, re.S)
+    assert right_diag_match is not None
+    right_diag = right_diag_match.group(0)
+    assert 'href="index.html"' in right_diag
+    assert "PlantUML Sequence Diagrams" in right_diag
+    assert "Cluster Architecture" in right_diag
+
+    # Mobile drawer retains full collapsible tree even in split mode
+    drawer_match = re.search(r'<dialog[^>]*id="doxtr-mobile-drawer"[^>]*>.*?</dialog>', split_diag, re.S)
+    assert drawer_match is not None
+    assert "PlantUML Sequence Diagrams" in drawer_match.group(0)
+    assert 'data-nav-expand="current"' in drawer_match.group(0)
+
+    # Search page & root page without in-page headings gracefully omit split right sidebar
+    assert 'data-has-right="false"' in split_search
+    assert 'data-has-right="false"' in split_root
+
+    # 3. Top-level conf.py flags + invalid value warnings
+    _, flag_out, flag_warn = _create_tree_src(
+        "flags",
+        'doxtr_navigation_expand = "subtree"\ndoxtr_navigation_layout = "dual"\n',
+    )
+    assert "Unknown navigation_" not in flag_warn.getvalue()
+    flag_html = (flag_out / "eco_part" / "diagrams.html").read_text(encoding="utf-8")
+    assert 'data-nav-expand="current_subtree"' in flag_html
+    assert 'data-nav-layout="split"' in flag_html
+
+    _, bad_out, bad_warn = _create_tree_src(
+        "invalid",
+        'html_theme_options = {"navigation_expand": "bogus_exp", "navigation_layout": "bogus_lay"}',
+    )
+    assert "Unknown navigation_expand value 'bogus_exp'" in bad_warn.getvalue()
+    assert "Unknown navigation_layout value 'bogus_lay'" in bad_warn.getvalue()
+    bad_html = (bad_out / "eco_part" / "index.html").read_text(encoding="utf-8")
+    assert 'data-nav-expand="current"' in bad_html
+    assert 'data-nav-layout="tree"' in bad_html
+

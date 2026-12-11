@@ -33,7 +33,7 @@
 
 {%- block content %}
 {%- set _has_left = theme_show_nav|tobool -%}
-{%- set _has_right = (theme_show_toc|tobool and display_toc) -%}
+{%- set _has_right = (theme_show_toc|tobool and (doxtr_has_right_sidebar if doxtr_has_right_sidebar is defined else display_toc)) -%}
 <div class="doxtr-shell" data-has-left="{{ 'true' if _has_left else 'false' }}" data-has-right="{{ 'true' if _has_right else 'false' }}">
   {%- if _has_left %}
     {% include "partials/sidebar_left.html" %}

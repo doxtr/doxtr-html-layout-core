@@ -33,13 +33,18 @@ from .images import (
     ensure_brand_logo_variants,
     process_html_theme_images,
 )
+from .navigation import (
+    extract_active_chapter_toc,
+    resolve_navigation_expand,
+    resolve_navigation_layout,
+)
 from .social import (
     get_social_icon_svg,
     infer_social_icon_and_label,
     resolve_social_links,
 )
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 logger = logging.getLogger(__name__)
 
@@ -542,6 +547,7 @@ def _on_builder_inited(app: Any) -> None:
     theme = getattr(builder, "theme", None)
     existing_cfg_opts = dict(getattr(app.config, "html_theme_options", None) or {})
     existing_builder_opts = dict(getattr(builder, "theme_options", None) or {})
+    app._doxtr_user_html_theme_option_keys = set(existing_cfg_opts.keys())
 
     brand_html_opts = dict(getattr(spec, "html_options", None) or {})
     if brand_html_opts:
@@ -611,6 +617,41 @@ def _on_builder_inited(app: Any) -> None:
     if _has_sphinx_needs(app):
         app.add_css_file("doxtr-needs.css", priority=850)
     app.add_js_file("doxtr-core.js", priority=600)
+    if not getattr(app, "_doxtr_nav_js_added", False):
+        app.add_js_file("doxtr-nav.js", priority=610)
+        app._doxtr_nav_js_added = True
+
+
+def _warn_invalid_navigation_expand(app: Any, raw: Any) -> None:
+    warned = getattr(app, "_doxtr_core_warned_nav_expand", None)
+    if warned is None:
+        warned = set()
+        app._doxtr_core_warned_nav_expand = warned
+    marker = repr(raw)
+    if marker in warned:
+        return
+    warned.add(marker)
+    logger.warning(
+        "[Doxtr HTML Core] Unknown navigation_expand value %r; expected 'current', "
+        "'current_subtree', or 'all'. Falling back to 'current'.",
+        raw,
+    )
+
+
+def _warn_invalid_navigation_layout(app: Any, raw: Any) -> None:
+    warned = getattr(app, "_doxtr_core_warned_nav_layout", None)
+    if warned is None:
+        warned = set()
+        app._doxtr_core_warned_nav_layout = warned
+    marker = repr(raw)
+    if marker in warned:
+        return
+    warned.add(marker)
+    logger.warning(
+        "[Doxtr HTML Core] Unknown navigation_layout value %r; expected 'tree' or "
+        "'split'. Falling back to 'tree'.",
+        raw,
+    )
 
 
 def _on_build_finished(app: Any, exception: Exception | None) -> None:
@@ -664,18 +705,56 @@ def _inject_page_context(
         repo_url=context.get("theme_repo_url") or spec.branding.repository_url,
     )
 
+    user_option_keys = getattr(app, "_doxtr_user_html_theme_option_keys", None)
+    nav_expand = resolve_navigation_expand(
+        app.config,
+        context,
+        user_option_keys=user_option_keys,
+        warn=lambda raw: _warn_invalid_navigation_expand(app, raw),
+    )
+    nav_layout = resolve_navigation_layout(
+        app.config,
+        context,
+        user_option_keys=user_option_keys,
+        warn=lambda raw: _warn_invalid_navigation_layout(app, raw),
+    )
+    context["doxtr_navigation_expand"] = nav_expand
+    context["doxtr_navigation_layout"] = nav_layout
+
+    if nav_layout == "split":
+        try:
+            nav_depth = int(context.get("theme_navigation_depth", 4) or 4)
+        except (TypeError, ValueError):
+            nav_depth = 4
+        split_info = extract_active_chapter_toc(app, pagename, context, maxdepth=nav_depth)
+        context["doxtr_split_toc_html"] = split_info["html"]
+        context["doxtr_split_toc_title"] = split_info["title"]
+        context["doxtr_split_toc_href"] = split_info["href"]
+        context["doxtr_split_toc_is_root_current"] = split_info["is_root_current"]
+        context["doxtr_has_right_sidebar"] = bool(split_info["has_items"]) or bool(
+            context.get("display_toc")
+        )
+    else:
+        context["doxtr_split_toc_html"] = ""
+        context["doxtr_split_toc_title"] = ""
+        context["doxtr_split_toc_href"] = ""
+        context["doxtr_split_toc_is_root_current"] = False
+        context["doxtr_has_right_sidebar"] = bool(context.get("display_toc"))
+
 
 def setup(app: Any) -> dict[str, Any]:
     """Sphinx extension entry point for ``doxtr_html_layout_core``."""
     app.setup_extension("doxtr_theme_core")
     add_config_value_if_missing(app, "doxtr_html_dark_images", True, "env")
     add_config_value_if_missing(app, "doxtr_dark_image_brightness_threshold", 0.65, "env")
+    add_config_value_if_missing(app, "doxtr_navigation_expand", None, "html")
+    add_config_value_if_missing(app, "doxtr_navigation_layout", None, "html")
     app.add_html_theme("doxtr_core", str(THEME_DIR))
     app.add_html_theme("doxtr_html_layout_core", str(THEME_DIR))
 
     app.connect("builder-inited", _on_builder_inited)
     app.connect("doctree-resolved", _on_doctree_resolved)
-    app.connect("html-page-context", _inject_page_context, priority=600)
+    app.connect("html-page-context", _inject_page_context, priority=500)
     app.connect("build-finished", _on_build_finished)
 
     return {
