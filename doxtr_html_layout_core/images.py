@@ -7,6 +7,7 @@ import json
 import os
 import re
 import shutil
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any, Optional
 
@@ -22,7 +23,9 @@ RASTER_EXTENSIONS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif",
 SVG_EXTENSION = ".svg"
 SUPPORTED_EXTENSIONS = RASTER_EXTENSIONS | {SVG_EXTENSION}
 
-_OPT_OUT_CLASSES = frozenset({"no-auto-image-adapt", "only-light", "only-dark"})
+_OPT_OUT_CLASSES = frozenset(
+    {"no-auto-image-adapt", "only-light", "only-dark", "doxtr-img-light", "doxtr-img-dark"}
+)
 _VARIANT_MANIFEST = ".doxtr-image-variants.json"
 
 _SAMPLE_SIZE = 64
@@ -598,6 +601,70 @@ def _discover_html_referenced_images(outdir: Path) -> set[str]:
     return referenced
 
 
+_HTML_VOID_TAGS = frozenset(
+    {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"}
+)
+
+
+class _OptOutImageScanner(HTMLParser):
+    """Collect ``_images/<name>`` URLs occurring on or inside opt-out/dual-container elements."""
+
+    def __init__(self, opt_out_classes: frozenset[str]) -> None:
+        super().__init__(convert_charrefs=True)
+        self._opt_out_classes = opt_out_classes
+        self._stack: list[tuple[str, bool]] = []
+        self._opt_depth = 0
+        self.found: set[str] = set()
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, Optional[str]]]) -> None:
+        tag_low = tag.lower()
+        attr_map = {k.lower(): (v or "") for k, v in attrs}
+        cls_tokens = set(attr_map.get("class", "").split())
+        has_opt = bool(cls_tokens & self._opt_out_classes)
+        active = has_opt or self._opt_depth > 0
+        if active:
+            for attr_name in ("src", "data", "href"):
+                val = attr_map.get(attr_name, "")
+                if "_images/" in val:
+                    tail = val.rsplit("_images/", 1)[1].split("?", 1)[0].split("#", 1)[0]
+                    if tail:
+                        self.found.add(tail)
+        if tag_low not in _HTML_VOID_TAGS:
+            self._stack.append((tag_low, has_opt))
+            if has_opt:
+                self._opt_depth += 1
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, Optional[str]]]) -> None:
+        attr_map = {k.lower(): (v or "") for k, v in attrs}
+        cls_tokens = set(attr_map.get("class", "").split())
+        if self._opt_depth > 0 or bool(cls_tokens & self._opt_out_classes):
+            for attr_name in ("src", "data", "href"):
+                val = attr_map.get(attr_name, "")
+                if "_images/" in val:
+                    tail = val.rsplit("_images/", 1)[1].split("?", 1)[0].split("#", 1)[0]
+                    if tail:
+                        self.found.add(tail)
+
+    def handle_endtag(self, tag: str) -> None:
+        tag_low = tag.lower()
+        while self._stack:
+            popped_tag, had_opt = self._stack.pop()
+            if had_opt:
+                self._opt_depth = max(0, self._opt_depth - 1)
+            if popped_tag == tag_low:
+                break
+
+
+def _discover_dual_container_images(outdir: Path) -> set[str]:
+    """Find ``_images/<name>`` files wrapped inside ``doxtr-img-light``/``dark`` or opt-out elements."""
+    scanner = _OptOutImageScanner(_OPT_OUT_CLASSES)
+    for html_file in outdir.rglob("*.html"):
+        if any(part in {"_static", "_sources", "_images"} for part in html_file.relative_to(outdir).parts):
+            continue
+        scanner.feed(html_file.read_text(encoding="utf-8", errors="ignore"))
+    return scanner.found
+
+
 def _copy_sibling_pair(
     src_file: Path,
     base_stem: str,
@@ -965,12 +1032,32 @@ def process_html_theme_images(app: Any, dark_palette: dict[str, str]) -> dict[st
     skip_names.update(
         os.path.basename(u) for u in (getattr(app.env, "_doxtr_image_skip", set()) or set())
     )
+    if images_dir.is_dir():
+        skip_names.update(_discover_dual_container_images(outdir))
+
+    raw_native_pairs = getattr(app.env, "_doxtr_native_image_pairs", None) or {}
+    native_pairs: dict[str, str] = {
+        os.path.basename(str(k)): os.path.basename(str(v))
+        for k, v in raw_native_pairs.items()
+        if k and v
+    }
+    native_files: set[str] = {
+        os.path.basename(str(u))
+        for u in (getattr(app.env, "_doxtr_native_image_files", None) or ())
+        if u
+    }
 
     image_variants: dict[str, tuple[str, str]] = {}
 
     if adapt_content_images and images_dir.is_dir():
         generated_before = _load_generated_manifest(images_dir)
         new_generated: set[str] = set(generated_before)
+
+        for light_name, dark_name in native_pairs.items():
+            if _is_excluded(light_name, exclude_patterns, skip_names):
+                continue
+            if (images_dir / light_name).is_file() and (images_dir / dark_name).is_file():
+                image_variants[light_name] = (light_name, dark_name)
 
         # Map output filename -> original source directories from Sphinx env.images
         src_dir_by_out_name: dict[str, list[Path]] = {}
@@ -995,7 +1082,7 @@ def process_html_theme_images(app: Any, dark_palette: dict[str, str]) -> dict[st
             key=lambda n: (1 if _split_variant_stem(os.path.splitext(n)[0])[1] else 0, n),
         )
         for out_name in ordered_candidates:
-            if out_name in generated_before:
+            if out_name in generated_before or out_name in native_pairs or out_name in native_files:
                 continue
             if _is_excluded(out_name, exclude_patterns, skip_names):
                 continue

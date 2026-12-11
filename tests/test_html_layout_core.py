@@ -1905,3 +1905,82 @@ Cluster body.
     assert 'data-nav-expand="current"' in bad_html
     assert 'data-nav-layout="tree"' in bad_html
 
+
+def test_html_native_image_pairs_dual_containers_and_heuristic_fallback(tmp_path: Path) -> None:
+    from types import SimpleNamespace
+    from doxtr_html_layout_core.images import process_html_theme_images
+    from doxtr_theme_core import register_native_image_pair
+
+    src = tmp_path / "src"
+    out = tmp_path / "out"
+    imgs = out / "_images"
+    src.mkdir(parents=True)
+    imgs.mkdir(parents=True)
+
+    (imgs / "chart_light.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg"><text fill="#111111">L</text></svg>',
+        encoding="utf-8",
+    )
+    (imgs / "chart_dark.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg"><text fill="#EEEEEE">D</text></svg>',
+        encoding="utf-8",
+    )
+    (imgs / "dual_l.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg"><path stroke="#000000" d="M0 0 L10 10"/></svg>',
+        encoding="utf-8",
+    )
+    (imgs / "dual_d.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg"><path stroke="#FFFFFF" d="M0 0 L10 10"/></svg>',
+        encoding="utf-8",
+    )
+    (imgs / "static.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg"><rect fill="transparent" width="10" height="10"/><path stroke="#000000" d="M0 0 L5 5"/></svg>',
+        encoding="utf-8",
+    )
+
+    (out / "index.html").write_text(
+        '<html><body>'
+        '<img src="_images/chart_light.svg" />'
+        '<div class="doxtr-img-light"><object data="_images/dual_l.svg" type="image/svg+xml"></object></div>'
+        '<div class="doxtr-img-dark"><object data="_images/dual_d.svg" type="image/svg+xml"></object></div>'
+        '<img src="_images/static.svg" />'
+        '</body></html>',
+        encoding="utf-8",
+    )
+
+    app = SimpleNamespace(
+        srcdir=str(src),
+        confdir=str(src),
+        outdir=str(out),
+        env=SimpleNamespace(images={}),
+        config=SimpleNamespace(
+            doxtr_html_dark_images=True,
+            doxtr_dark_image_brightness_threshold=0.65,
+            doxtr_image_exclude_patterns=[],
+            html_logo=None,
+        ),
+        _doxtr_static_logo_auto_adapt={},
+    )
+    register_native_image_pair(app, "chart_light.svg", "chart_dark.svg")
+
+    variants = process_html_theme_images(app, {"page": "#111015", "text": "#F3F1F8"})
+    assert variants["chart_light.svg"] == ("chart_light.svg", "chart_dark.svg")
+    assert "dual_l.svg" not in variants
+    assert "dual_d.svg" not in variants
+    assert "static.svg" in variants
+    assert not (imgs / "dual_l-dark.svg").exists()
+    assert (imgs / "static-dark.svg").is_file()
+    static_dark_svg = (imgs / "static-dark.svg").read_text(encoding="utf-8")
+    assert 'fill="transparent"' in static_dark_svg
+
+    html_out = (out / "index.html").read_text(encoding="utf-8")
+    assert 'data-doxtr-dark-src="_images/chart_dark.svg"' in html_out
+    assert 'data-doxtr-dark-src="_images/static-dark.svg"' in html_out
+    assert 'data="_images/dual_l.svg"' in html_out
+    assert 'data-doxtr-dark-src="_images/dual_l' not in html_out
+
+    core_css = (
+        Path(__file__).resolve().parent.parent / "doxtr_html_layout_core" / "static" / "doxtr-core.css"
+    ).read_text(encoding="utf-8")
+    assert ".doxtr-img-light" in core_css and ".doxtr-img-dark" in core_css
+

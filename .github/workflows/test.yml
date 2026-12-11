@@ -8,7 +8,7 @@ on:
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.USE_SELF_HOSTED == 'true' && 'self-hosted-amd64' || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
@@ -32,7 +32,14 @@ jobs:
       - name: Build package
         run: python -m build
       - name: Install dependencies and package
-        run: pip install dist/*.whl
+        env:
+          DOXTR_DEV_REPO_TOKEN: ${{ secrets.DOXTR_DEV_REPO_TOKEN }}
+        run: |
+          if [ -n "${DOXTR_DEV_REPO_TOKEN:-}" ]; then
+            git config --global "url.https://x-access-token:${DOXTR_DEV_REPO_TOKEN}@github.com/doxtr/.insteadOf" "https://github.com/doxtr/"
+            pip install "git+https://github.com/doxtr/doxtr-theme-core-dev.git@main"
+          fi
+          pip install dist/*.whl
       - name: Run JS unit tests
         run: node --test tests/*.mjs
       - name: Run tests

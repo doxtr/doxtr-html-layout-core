@@ -1089,4 +1089,55 @@
       outline: 2px solid Highlight;
     }
   }
+
+  div.doxtr-img-light,
+  div.doxtr-img-dark {
+    margin: 0;
+    padding: 0;
+  }
+
+  span.doxtr-img-light,
+  span.doxtr-img-dark {
+    display: inline-block;
+    vertical-align: middle;
+  }
+
+  .doxtr-img-dark {
+    display: none !important;
+  }
+
+  html[data-color-scheme="dark"] .doxtr-img-light,
+  html:has(> head > meta[name="color-scheme"][content="dark"]) .doxtr-img-light {
+    display: none !important;
+  }
+
+  html[data-color-scheme="dark"] .doxtr-img-dark,
+  html:has(> head > meta[name="color-scheme"][content="dark"]) .doxtr-img-dark {
+    display: block !important;
+  }
+
+  html[data-color-scheme="dark"] span.doxtr-img-dark,
+  html[data-color-scheme="dark"] img.doxtr-img-dark,
+  html[data-color-scheme="dark"] object.doxtr-img-dark,
+  html:has(> head > meta[name="color-scheme"][content="dark"]) span.doxtr-img-dark,
+  html:has(> head > meta[name="color-scheme"][content="dark"]) img.doxtr-img-dark,
+  html:has(> head > meta[name="color-scheme"][content="dark"]) object.doxtr-img-dark {
+    display: inline-block !important;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    html:not([data-color-scheme="light"]):not(:has(> head > meta[name="color-scheme"][content="light"])) .doxtr-img-light {
+      display: none !important;
+    }
+
+    html:not([data-color-scheme="light"]):not(:has(> head > meta[name="color-scheme"][content="light"])) .doxtr-img-dark {
+      display: block !important;
+    }
+
+    html:not([data-color-scheme="light"]):not(:has(> head > meta[name="color-scheme"][content="light"])) span.doxtr-img-dark,
+    html:not([data-color-scheme="light"]):not(:has(> head > meta[name="color-scheme"][content="light"])) img.doxtr-img-dark,
+    html:not([data-color-scheme="light"]):not(:has(> head > meta[name="color-scheme"][content="light"])) object.doxtr-img-dark {
+      display: inline-block !important;
+    }
+  }
 }

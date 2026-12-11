@@ -44,7 +44,7 @@ from .social import (
     resolve_social_links,
 )
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 logger = logging.getLogger(__name__)
 
