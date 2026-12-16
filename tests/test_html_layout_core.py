@@ -1984,3 +1984,125 @@ def test_html_native_image_pairs_dual_containers_and_heuristic_fallback(tmp_path
     ).read_text(encoding="utf-8")
     assert ".doxtr-img-light" in core_css and ".doxtr-img-dark" in core_css
 
+
+def test_svg_object_color_scheme_transparency_rule(tmp_path: Path) -> None:
+    """SVG <object> elements must pin light color-scheme so dark mode stays transparent."""
+    from sphinx.application import Sphinx
+
+    src = tmp_path / "obj_cs_src"
+    out = tmp_path / "obj_cs_out"
+    src.mkdir()
+
+    (src / "conf.py").write_text(
+        'extensions = ["doxtr_html_layout_core"]\n'
+        'html_theme = "doxtr_core"\n'
+        'project = "SVG Object Color Scheme Test"\n',
+        encoding="utf-8",
+    )
+    (src / "index.rst").write_text(
+        "SVG Object Test\n"
+        "===============\n\n"
+        ".. raw:: html\n\n"
+        '   <object type="image/svg+xml" data="_static/demo.svg"></object>\n',
+        encoding="utf-8",
+    )
+
+    app = Sphinx(str(src), str(src), str(out), str(tmp_path / "obj_cs_doctrees"), buildername="html")
+    app.build()
+
+    src_css = (
+        Path(__file__).resolve().parent.parent / "doxtr_html_layout_core" / "static" / "doxtr-core.css"
+    ).read_text(encoding="utf-8")
+    built_css = (out / "_static" / "doxtr-core.css").read_text(encoding="utf-8")
+
+    rule_re = re.compile(
+        r'object\[type="image/svg\+xml"\s+i\],\s*'
+        r'object\[data\$="\.svg"\s+i\],\s*'
+        r'object\[data\*="\.svg\?"\s+i\],\s*'
+        r'object\[data\*="\.svg#"\s+i\]\s*\{([^}]*)\}',
+        re.S,
+    )
+    for css_text in (src_css, built_css):
+        match = rule_re.search(css_text)
+        assert match is not None
+        body = match.group(1)
+        assert "color-scheme: light;" in body
+        assert "background-color: transparent;" in body
+
+
+def test_central_lightbox_config_precedence_markup_and_wide_media_css(tmp_path: Path) -> None:
+    """Core provides single lightbox markup/JS, configurable max zoom, and wide-media containment."""
+    import io
+    import shutil
+    from sphinx.application import Sphinx
+
+    def _build_case(name: str, conf_extra: str) -> tuple[str, str, str]:
+        src = tmp_path / f"{name}_src"
+        out = tmp_path / f"{name}_out"
+        src.mkdir(parents=True)
+        (src / "conf.py").write_text(
+            f'extensions = ["doxtr_html_layout_core"]\n'
+            f'html_theme = "doxtr_core"\n'
+            f'project = "Lightbox {name}"\n'
+            f"{conf_extra}\n",
+            encoding="utf-8",
+        )
+        (src / "index.rst").write_text("Home\n====\n\nBody copy.\n", encoding="utf-8")
+        warn_buf = io.StringIO()
+        app = Sphinx(
+            str(src),
+            str(src),
+            str(out),
+            str(tmp_path / f"{name}_dt"),
+            buildername="html",
+            warning=warn_buf,
+        )
+        app.build()
+        return (
+            (out / "index.html").read_text(encoding="utf-8"),
+            (out / "_static" / "doxtr-core.css").read_text(encoding="utf-8"),
+            warn_buf.getvalue(),
+        )
+
+    default_html, core_css, default_warn = _build_case("default", "")
+    assert "Invalid lightbox_max_zoom" not in default_warn
+    assert default_html.count('id="doxtr-lightbox"') == 1
+    assert default_html.count("doxtr-lightbox.js") == 1
+    assert 'data-doxtr-lightbox-max-zoom="800"' in default_html
+    assert "Zoom out (- / wheel)" in default_html
+    assert "Zoom in (+ / wheel)" in default_html
+
+    # Core CSS constrains .doxtr-main/.doxtr-article/media wrappers and keeps dialog hidden when closed
+    assert re.search(r"\.doxtr-main\s*\{[^}]*overflow-x:\s*clip;", core_css, re.S)
+    assert re.search(r"\.doxtr-article\s*\{[^}]*width:\s*100%;[^}]*min-width:\s*0;", core_css, re.S)
+    assert re.search(r"\.doxtr-media-zoom-wrap\s*\{[^}]*display:\s*block;[^}]*max-width:\s*100%\s*!important;", core_css, re.S)
+    assert ".doxtr-article object[type=\"image/svg+xml\" i]:not(.doxtr-no-autofit)" in core_css
+    assert not re.search(r"dialog\.doxtr-lightbox\s*\{[^}]*display:\s*flex", core_css, re.S)
+
+    opt_html, _, opt_warn = _build_case("opt", 'html_theme_options = {"lightbox_max_zoom": "1200%"}')
+    assert "Invalid lightbox_max_zoom" not in opt_warn
+    assert 'data-doxtr-lightbox-max-zoom="1200"' in opt_html
+
+    conf_html, _, conf_warn = _build_case(
+        "conf",
+        'doxtr_lightbox_max_zoom = 1600\nhtml_theme_options = {"lightbox_max_zoom": 1000}',
+    )
+    assert "Invalid lightbox_max_zoom" not in conf_warn
+    assert 'data-doxtr-lightbox-max-zoom="1600"' in conf_html
+
+    bad_html, _, bad_warn = _build_case("bad", 'doxtr_lightbox_max_zoom = "not-a-zoom"')
+    assert "Invalid lightbox_max_zoom value" in bad_warn
+    assert 'data-doxtr-lightbox-max-zoom="800"' in bad_html
+
+    if shutil.which("node"):
+        repo_root = Path(__file__).resolve().parent.parent
+        proc = subprocess.run(
+            ["node", "--test", str(repo_root / "tests" / "test_lightbox.mjs")],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 0, proc.stdout + "\n" + proc.stderr
+
+
+

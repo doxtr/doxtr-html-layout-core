@@ -42,6 +42,17 @@
     scroll-padding-top: calc(var(--doxtr-header-h) + 1rem);
   }
 
+  /* Match the default normal (light) color-scheme of embedded SVG documents so
+     browsers keep a transparent canvas on <object> in dark mode instead of
+     painting an opaque white Canvas backdrop (CSS Color Adjustment Level 1). */
+  object[type="image/svg+xml" i],
+  object[data$=".svg" i],
+  object[data*=".svg?" i],
+  object[data*=".svg#" i] {
+    color-scheme: light;
+    background-color: transparent;
+  }
+
   body.doxtr-body {
     font-family: var(--dd-font-sans);
     background-color: var(--dd-bg);
@@ -445,10 +456,13 @@
   .doxtr-main {
     grid-area: main;
     min-width: 0;
+    overflow-x: clip;
     padding-block: 1.5rem 2.5rem;
   }
 
   .doxtr-article {
+    width: 100%;
+    min-width: 0;
     max-width: var(--doxtr-measure);
     margin-inline: auto;
   }
@@ -1056,17 +1070,21 @@
     .doxtr-icon-btn,
     .doxtr-sidebar-fold-btn,
     .doxtr-nav a,
-    .doxtr-toc a {
+    .doxtr-toc a,
+    .doxtr-lightbox-btn,
+    .doxtr-media-zoom-btn {
       min-height: 44px;
     }
 
-    .doxtr-sidebar-fold-btn {
+    .doxtr-sidebar-fold-btn,
+    .doxtr-lightbox-btn {
       min-width: 44px;
     }
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .doxtr-nav-chevron {
+    .doxtr-nav-chevron,
+    .doxtr-media-zoom-btn {
       transition: none;
     }
   }
@@ -1081,13 +1099,228 @@
     .doxtr-page-link,
     details,
     .doxtr-drawer-panel,
-    .doxtr-social-dropdown {
+    .doxtr-social-dropdown,
+    dialog.doxtr-lightbox,
+    .doxtr-lightbox-btn,
+    .doxtr-media-zoom-btn {
       border: 1px solid CanvasText;
     }
 
     .doxtr-toc a:is(:target-current, .target-current, [aria-current="true"]) {
       outline: 2px solid Highlight;
     }
+  }
+
+  /* Central wide-media auto-fit and center-viewport containment */
+  .doxtr-article figure,
+  .doxtr-article .figure,
+  .doxtr-article p.plantuml,
+  .doxtr-article a.image-reference,
+  .doxtr-article .doxtr-media-zoom-wrap,
+  .doxtr-article .doxtr-img-light,
+  .doxtr-article .doxtr-img-dark {
+    max-width: 100% !important;
+    min-width: 0;
+  }
+
+  .doxtr-article img:not(.doxtr-no-autofit),
+  .doxtr-article picture:not(.doxtr-no-autofit),
+  .doxtr-article svg:not(.doxtr-icon):not(.doxtr-no-autofit),
+  .doxtr-article object[type="image/svg+xml" i]:not(.doxtr-no-autofit),
+  .doxtr-article object[data$=".svg" i]:not(.doxtr-no-autofit),
+  .doxtr-article object[data*=".svg?" i]:not(.doxtr-no-autofit),
+  .doxtr-article object[data*=".svg#" i]:not(.doxtr-no-autofit) {
+    max-width: 100% !important;
+    height: auto;
+  }
+
+  .doxtr-article img[style*="width"]:not(.doxtr-no-autofit),
+  .doxtr-article svg[style*="width"]:not(.doxtr-icon):not(.doxtr-no-autofit),
+  .doxtr-article p.plantuml img:not(.doxtr-no-autofit),
+  .doxtr-article object[type="image/svg+xml" i]:not(.doxtr-no-autofit),
+  .doxtr-article object[data$=".svg" i]:not(.doxtr-no-autofit),
+  .doxtr-article object[data*=".svg?" i]:not(.doxtr-no-autofit),
+  .doxtr-article object[data*=".svg#" i]:not(.doxtr-no-autofit) {
+    height: auto !important;
+  }
+
+  .doxtr-article object[type="image/svg+xml" i]:not(.doxtr-no-autofit),
+  .doxtr-article object[data$=".svg" i]:not(.doxtr-no-autofit),
+  .doxtr-article object[data*=".svg?" i]:not(.doxtr-no-autofit),
+  .doxtr-article object[data*=".svg#" i]:not(.doxtr-no-autofit) {
+    display: block;
+  }
+
+  .doxtr-article img[data-doxtr-zoomable="true"],
+  .doxtr-article a[data-doxtr-zoomable="true"] {
+    cursor: zoom-in;
+  }
+
+  .doxtr-article img[data-doxtr-zoomable="true"]:focus-visible {
+    outline: var(--doxtr-focus-ring);
+    outline-offset: 2px;
+    border-radius: var(--doxtr-radius-sm);
+  }
+
+  .doxtr-media-zoom-wrap {
+    position: relative;
+    display: block;
+    width: fit-content;
+    max-width: 100% !important;
+    min-width: 0;
+  }
+
+  .doxtr-media-zoom-wrap.is-centered {
+    margin-inline: auto;
+  }
+
+  .doxtr-media-zoom-btn {
+    position: absolute;
+    top: 0.45rem;
+    right: 0.45rem;
+    z-index: 2;
+    min-width: 28px;
+    min-height: 28px;
+    padding: 0.2rem 0.55rem;
+    border: 1px solid var(--dd-border);
+    border-radius: var(--doxtr-radius-sm);
+    background-color: color-mix(in oklab, var(--dd-bg) 90%, transparent);
+    color: var(--dd-text);
+    font: inherit;
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: zoom-in;
+    opacity: 0.82;
+    transition: opacity 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+  }
+
+  .doxtr-media-zoom-wrap:hover .doxtr-media-zoom-btn,
+  .doxtr-media-zoom-wrap:focus-within .doxtr-media-zoom-btn,
+  .doxtr-media-zoom-btn:hover,
+  .doxtr-media-zoom-btn:focus-visible,
+  .doxtr-media-zoom-btn[data-always-visible="true"] {
+    opacity: 1;
+    border-color: var(--dd-primary);
+    background-color: var(--dd-bg);
+  }
+
+  /* Native top-layer image lightbox dialog (never set display: flex on closed dialog) */
+  dialog.doxtr-lightbox {
+    margin: auto;
+    padding: 0;
+    border: 1px solid var(--dd-border);
+    border-radius: var(--doxtr-radius);
+    width: min(96vw, calc(100vw - 2rem));
+    height: min(94svh, calc(100svh - 2rem));
+    max-width: 96vw;
+    max-height: 94svh;
+    background-color: var(--dd-bg);
+    color: var(--dd-text);
+    box-shadow: 0 24px 64px color-mix(in oklab, #000000 42%, transparent);
+    overflow: hidden;
+  }
+
+  dialog.doxtr-lightbox:modal {
+    overscroll-behavior: contain;
+  }
+
+  dialog.doxtr-lightbox::backdrop {
+    overflow: hidden;
+    overscroll-behavior: contain;
+    background-color: color-mix(in oklab, #000000 72%, transparent);
+  }
+
+  .doxtr-lightbox-frame {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .doxtr-lightbox-toolbar {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.6rem 0.85rem;
+    border-bottom: 1px solid var(--dd-border);
+    background-color: var(--dd-surface);
+  }
+
+  .doxtr-lightbox-caption {
+    margin: 0;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.92rem;
+    font-weight: 600;
+    color: var(--dd-text);
+  }
+
+  .doxtr-lightbox-controls {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+  }
+
+  .doxtr-lightbox-zoom-reset {
+    min-width: 4.25rem;
+    font-variant-numeric: tabular-nums;
+    font-size: 0.85rem;
+    font-weight: 600;
+  }
+
+  .doxtr-lightbox-btn[disabled] {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .doxtr-lightbox-stage {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    overflow: auto;
+    display: flex;
+    padding: 1rem;
+    background-color: var(--dd-bg);
+  }
+
+  .doxtr-lightbox-stage[data-pannable="true"] {
+    cursor: grab;
+  }
+
+  .doxtr-lightbox-stage[data-panning="true"] {
+    cursor: grabbing;
+    user-select: none;
+  }
+
+  .doxtr-lightbox-canvas {
+    margin: auto;
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .doxtr-lightbox-img {
+    display: block;
+    max-width: none;
+    max-height: none;
+    border-radius: var(--doxtr-radius-sm);
+    box-shadow: 0 8px 28px color-mix(in oklab, #000000 18%, transparent);
+  }
+
+  .doxtr-lightbox-img[data-fit-fallback="true"] {
+    max-width: 100%;
+    max-height: calc(94svh - 6.5rem);
+    width: auto;
+    height: auto;
+    object-fit: contain;
   }
 
   div.doxtr-img-light,

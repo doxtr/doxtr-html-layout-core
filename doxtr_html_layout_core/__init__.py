@@ -44,7 +44,7 @@ from .social import (
     resolve_social_links,
 )
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 
 logger = logging.getLogger(__name__)
 
@@ -620,6 +620,9 @@ def _on_builder_inited(app: Any) -> None:
     if not getattr(app, "_doxtr_nav_js_added", False):
         app.add_js_file("doxtr-nav.js", priority=610)
         app._doxtr_nav_js_added = True
+    if not getattr(app, "_doxtr_lightbox_js_added", False):
+        app.add_js_file("doxtr-lightbox.js", priority=640)
+        app._doxtr_lightbox_js_added = True
 
 
 def _warn_invalid_navigation_expand(app: Any, raw: Any) -> None:
@@ -652,6 +655,85 @@ def _warn_invalid_navigation_layout(app: Any, raw: Any) -> None:
         "'split'. Falling back to 'tree'.",
         raw,
     )
+
+
+def _warn_invalid_lightbox_max_zoom(app: Any, raw: Any) -> None:
+    warned = getattr(app, "_doxtr_core_warned_lightbox_max_zoom", None)
+    if warned is None:
+        warned = set()
+        app._doxtr_core_warned_lightbox_max_zoom = warned
+    marker = repr(raw)
+    if marker in warned:
+        return
+    warned.add(marker)
+    logger.warning(
+        "[Doxtr HTML Core] Invalid lightbox_max_zoom value %r; expected percentage >= 100 "
+        "(e.g. 800 or '800%%') or multiplier >= 1 (e.g. 8). Falling back to 800.",
+        raw,
+    )
+
+
+def _parse_lightbox_max_zoom_percent(raw: Any, *, warn: Any = None) -> int:
+    """Normalize ``doxtr_lightbox_max_zoom`` / ``lightbox_max_zoom`` to an integer percentage."""
+    if raw is None or raw == "":
+        return 800
+    if isinstance(raw, bool):
+        if callable(warn):
+            warn(raw)
+        return 800
+    is_percent = False
+    try:
+        if isinstance(raw, str):
+            text = raw.strip()
+            if not text:
+                return 800
+            if text.endswith("%"):
+                is_percent = True
+                text = text[:-1].strip()
+            num = float(text)
+        else:
+            num = float(raw)
+    except (TypeError, ValueError):
+        if callable(warn):
+            warn(raw)
+        return 800
+    if not (num == num) or num < 1:  # NaN or < 100%
+        if callable(warn):
+            warn(raw)
+        return 800
+    pct = num if (is_percent or num >= 100) else num * 100.0
+    if pct < 100:
+        if callable(warn):
+            warn(raw)
+        return 800
+    return int(min(10000, max(100, round(pct))))
+
+
+def resolve_lightbox_max_zoom(
+    config: Any,
+    context: dict[str, Any] | None = None,
+    *,
+    user_option_keys: set[str] | frozenset[str] | None = None,
+    warn: Any = None,
+) -> int:
+    """Resolve max lightbox zoom percentage: conf.py > user theme_options > brand > default 800."""
+    top_flag = getattr(config, "doxtr_lightbox_max_zoom", None)
+    if top_flag is not None and top_flag != "":
+        return _parse_lightbox_max_zoom_percent(top_flag, warn=warn)
+
+    theme_options = getattr(config, "html_theme_options", None) or {}
+    has_opt = (
+        isinstance(theme_options, dict)
+        and "lightbox_max_zoom" in theme_options
+        and theme_options.get("lightbox_max_zoom") not in (None, "")
+    )
+    if has_opt and (user_option_keys is None or "lightbox_max_zoom" in user_option_keys):
+        return _parse_lightbox_max_zoom_percent(theme_options.get("lightbox_max_zoom"), warn=warn)
+    if has_opt:
+        return _parse_lightbox_max_zoom_percent(theme_options.get("lightbox_max_zoom"), warn=warn)
+
+    ctx_val = (context or {}).get("theme_lightbox_max_zoom", 800)
+    return _parse_lightbox_max_zoom_percent(ctx_val, warn=warn)
 
 
 def _on_build_finished(app: Any, exception: Exception | None) -> None:
@@ -720,6 +802,12 @@ def _inject_page_context(
     )
     context["doxtr_navigation_expand"] = nav_expand
     context["doxtr_navigation_layout"] = nav_layout
+    context["doxtr_lightbox_max_zoom"] = resolve_lightbox_max_zoom(
+        app.config,
+        context,
+        user_option_keys=user_option_keys,
+        warn=lambda raw: _warn_invalid_lightbox_max_zoom(app, raw),
+    )
 
     if nav_layout == "split":
         try:
@@ -749,6 +837,7 @@ def setup(app: Any) -> dict[str, Any]:
     add_config_value_if_missing(app, "doxtr_dark_image_brightness_threshold", 0.65, "env")
     add_config_value_if_missing(app, "doxtr_navigation_expand", None, "html")
     add_config_value_if_missing(app, "doxtr_navigation_layout", None, "html")
+    add_config_value_if_missing(app, "doxtr_lightbox_max_zoom", None, "html")
     app.add_html_theme("doxtr_core", str(THEME_DIR))
     app.add_html_theme("doxtr_html_layout_core", str(THEME_DIR))
 
